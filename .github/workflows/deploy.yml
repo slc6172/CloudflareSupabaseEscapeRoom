@@ -1,0 +1,159 @@
+# push main → 驗證 → 部署 staging → 冒煙測試。
+# prod 只能手動部署:deploy-prod.yml(workflow_dispatch;憑證用 PROD_ 開頭的名稱,不依賴付費的 GitHub Environments)。
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    # 完整測試(S1、S3、政策、壓力測試,近 1700 個)在 1 核心的環境約 35 分鐘;runner 較快,但 15 分鐘會不夠。
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 安裝 PostgREST(固定版本與雜湊)
+        run: bash scripts/ci/install-postgrest.sh
+      - run: npm run typecheck
+      - name: 驗證設定檔並確認產生檔是最新的
+        run: npm run config:check
+      - name: 檢查遷移(檔名與順序、已發佈的不可修改、基準之後只加不改壞)
+        run: node scripts/ci/check-migrations.mjs
+      - name: 離線檢查匯入包(格式、答案轉型、ID 唯一、pick 界線)
+        run: node scripts/content/import.mjs --check
+      - name: S1 / 政策測試(本機 Postgres + PostgREST + workerd)
+        run: npm test
+      - name: 掃描洩漏的密鑰
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          # 個人帳號的 repo 免授權碼;但 action 要用 API 確認帳號類型,沒帶 token 會被限流而誤判成需要授權碼。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy-staging:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      STAGING_URL: ${{ vars.STAGING_URL }}
+      SUPABASE_CLI_VERSION: ${{ vars.SUPABASE_CLI_VERSION }}
+      # 設定同步與內容匯入用的具名 secret key(可獨立撤銷);Worker 的執行期密鑰是另一把。
+      CI_IMPORT_KEY: ${{ secrets.CI_IMPORT_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      # 先檢查變數(只需要 node):缺少設定或 CLI 版本不合格時,第一步就中止,不浪費後面的安裝時間。
+      - name: 檢查部署憑證與變數都已設定
+        # 兩個公開值只在這一步檢查格式(secret key 誤填、特殊字元、測試金鑰警告);後面的部署步驟仍然讀原本的 vars。
+        env:
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+        run: node scripts/ci/check-deploy-env.mjs
+      # 部署開始時間:Storage 刪除只處理「在這之前就入佇列」的項目,所以要在任何部署動作之前記錄。
+      - name: 記錄部署開始時間
+        run: echo "DEPLOY_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
+        with:
+          version: ${{ vars.SUPABASE_CLI_VERSION }}
+      - name: Print Supabase CLI version
+        run: supabase --version
+
+      # 執行期密鑰只設定一次、不經 CI;這裡只檢查「存在」,缺少就在任何部署動作之前中止。
+      - name: 檢查 Worker 執行期密鑰是否存在
+        run: npx wrangler secret list --format json | node scripts/ci/check-required-secrets.mjs worker
+      - name: 檢查 Edge Function 執行期密鑰是否存在
+        run: supabase secrets list --project-ref "$SUPABASE_PROJECT_REF" -o json | node scripts/ci/check-required-secrets.mjs functions
+
+      - name: 推送資料庫遷移
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          supabase db push --remote --yes
+      - name: 同步設定到資料庫(先輸出 git 與資料庫的差異,再以 git 版本覆蓋)
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/config/sync.mjs
+      - name: 匯入題庫(驗證失敗會中止,資料庫不變;圖片重新編碼後上傳到 Supabase Storage)
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/import.mjs
+      - name: 產生圖片靜態資產(隨前端一起發佈;被新版本取代的舊圖從 Storage 下載並核對雜湊)
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/gen-media.mjs
+      - name: 產生 themes.json(只含公開資訊,隨前端一起部署)
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/gen-themes.mjs
+      - name: 部署 Edge Functions(目前沒有函式時略過)
+        run: |
+          if [ -d supabase/functions ] && [ -n "$(ls -A supabase/functions)" ]; then
+            supabase functions deploy --project-ref "$SUPABASE_PROJECT_REF" --yes
+          else
+            echo "supabase/functions 不存在或為空,略過"
+          fi
+      - name: 建置前端並部署 Worker 與靜態資產
+        env:
+          # 選用的公開網站金鑰(不是密鑰,是 Variable);沒設定時前端送出空 token,伺服端回 CAPTCHA_REQUIRED。
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY }}
+        run: |
+          npm run build:web -- --outDir ../dist --emptyOutDir
+          # 內容安全政策的 WebSocket 來源:原始檔放佔位符 SUPABASE_PROJECT_REF(沒有萬用字元),部署時換成自己的專案。
+          sed -i "s#wss://SUPABASE_PROJECT_REF\.supabase\.co#wss://${SUPABASE_PROJECT_REF}.supabase.co#" dist/_headers
+          grep -q "wss://${SUPABASE_PROJECT_REF}.supabase.co" dist/_headers
+          # REST_URL 與 CREDENTIAL_URL 由 SUPABASE_PROJECT_REF 自動帶入,wrangler.jsonc 不含任何專案專屬的設定。
+          # SUPABASE_PUBLISHABLE_KEY 是公開值(Variable,不是密鑰):瀏覽器連線 Realtime 用;沒設定時即時推送連不上,前端自動用備援輪詢。
+          npx wrangler deploy \
+            --var "REST_URL:https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" \
+            --var "CREDENTIAL_URL:https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/credential" \
+            --var "SUPABASE_PUBLISHABLE_KEY:${{ vars.SUPABASE_PUBLISHABLE_KEY }}"
+      - name: 冒煙測試
+        run: node scripts/ci/smoke.mjs "$STAGING_URL"
+      # 清除作業(資料庫的 pg_cron)排進佇列的 Storage 物件在這裡實際刪除;整個部署與冒煙測試成功之後才執行。
+      # 失敗只警告、不擋部署:項目留在佇列,下次部署重試。
+      - name: 刪除已回收的圖片(Storage;失敗只警告)
+        continue-on-error: true
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/purge-media.mjs --before "$DEPLOY_STARTED_AT"
+
+  # 驗證或部署失敗時開一張 GitHub Issue(與每日彙總同一條通道)。
+  # 只有這個 job 有寫入權限(issues: write),只用 GITHUB_TOKEN,不安裝相依套件、不碰任何部署密鑰。
+  notify-failure:
+    needs: [verify, deploy-staging]
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 開部署失敗的 Issue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENV_NAME: staging
+        run: node scripts/ci/open-issue.mjs --kind deploy-failed

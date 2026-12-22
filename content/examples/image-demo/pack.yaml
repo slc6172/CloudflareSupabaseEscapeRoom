@@ -1,0 +1,21 @@
+# 範例:帶圖片的題庫(不會被自動匯入,因為它不在 content/packs/ 底下)。
+# 試用方式:把整個 image-demo 資料夾複製到 content/packs/,push 到 main;看完請刪除該資料夾並再 push
+# (被刪除的題目會被封存,進行中的房間不受影響)。規則與限制見 docs/content-packs.md 的「附圖」。
+theme:
+  id: image-demo
+  name: 圖片範例
+  description: 兩關的小題庫,第一關附一張圖,用來確認圖片的顯示與抵達前不外洩。
+  mode: sequential
+puzzles:
+  - id: image-demo-01
+    serial: 1
+    question: "看圖:圖中有幾個紅色方塊?(請用阿拉伯數字回答)"
+    answer: "3"
+    media:
+      - kind: image
+        file: blocks.png
+        alt: "米色背景上有三個紅色方塊和三個藍色圓形,方塊與圓形散落在畫面各處"
+  - id: image-demo-02
+    serial: 2
+    question: "第二關沒有附圖。請輸入 done 完成。"
+    answer: "done"

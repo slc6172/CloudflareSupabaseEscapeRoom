@@ -1,0 +1,20 @@
+# 示範匯入包(sequential):依 serial 由小到大全部出完,serial 可以不連續。
+# 想在第 1 關與第 2 關之間插入新題,給它 serial: 15 即可。答案一律加引號。
+theme:
+  id: demo-sequence
+  name: "示範:順序挑戰"
+  description: "示範用的順序題庫:三道題依序解開,一關接一關。"
+  mode: sequential
+puzzles:
+  - id: demo-seq-01
+    serial: 10
+    question: "第一關:一年有幾個月?"
+    answer: "12"
+  - id: demo-seq-02
+    serial: 20
+    question: "第二關:把上一關的答案除以 3,再加 1,是多少?"
+    answer: "5"
+  - id: demo-seq-03
+    serial: 30
+    question: "第三關:英文字母 A 到 E 共有幾個字母?"
+    answer: "5"

@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>P1 實測:Realtime 是否接受自簽 ES256 JWT</title>
+<style>
+  :root { color-scheme: light dark; --bg: #fff; --fg: #1d1d1f; --mut: #5c5c63; --line: #c9c9d0; --ok: #1a7f37; --bad: #b42318; --wait: #8a6100; --code: #f3f3f6; --btn: #2557d6; --btnfg: #fff; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #17181b; --fg: #ececf1; --mut: #a3a3ad; --line: #3a3b42; --ok: #4ac26b; --bad: #ff7b72; --wait: #e3b341; --code: #23242a; --btn: #6c95ff; --btnfg: #101114; } }
+  body { margin: 0 auto; max-width: 52rem; padding: 1.5rem 1rem 4rem; font: 16px/1.6 system-ui, "Noto Sans TC", sans-serif; background: var(--bg); color: var(--fg); }
+  h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+  h2 { font-size: 1.15rem; margin: 2rem 0 .5rem; padding-top: 1rem; border-top: 1px solid var(--line); }
+  p, li { max-width: 46rem; }
+  .mut { color: var(--mut); }
+  label { display: block; font-weight: 600; margin: .75rem 0 .2rem; }
+  input, textarea { width: 100%; box-sizing: border-box; font: 14px/1.4 ui-monospace, Menlo, Consolas, monospace; padding: .5rem; border: 1px solid var(--line); border-radius: .35rem; background: var(--bg); color: var(--fg); }
+  textarea { min-height: 5.5rem; }
+  pre { background: var(--code); padding: .75rem; border-radius: .35rem; overflow-x: auto; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; margin: .4rem 0; white-space: pre-wrap; word-break: break-all; }
+  button { font: inherit; padding: .5rem .9rem; border: 0; border-radius: .35rem; background: var(--btn); color: var(--btnfg); cursor: pointer; margin: .25rem .4rem .25rem 0; }
+  button.sec { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--btn); outline-offset: 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: .95rem; }
+  th, td { text-align: left; padding: .4rem .5rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+  .PASS { color: var(--ok); font-weight: 700; } .FAIL { color: var(--bad); font-weight: 700; } .WAIT { color: var(--wait); } .OBS { color: var(--fg); font-weight: 700; }
+  #log { height: 14rem; overflow-y: auto; background: var(--code); padding: .6rem; border-radius: .35rem; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+  .warn { border-left: 4px solid var(--bad); padding: .1rem .8rem; margin: 1rem 0; }
+  #countdown { font-weight: 700; }
+</style>
+</head>
+<body>
+<h1>P1 實測:Realtime 是否接受自簽 ES256 JWT</h1>
+<p class="mut">這個頁面在你自己的瀏覽器裡執行,不需要安裝 Node。用 Chrome、Edge、Firefox 或 Safari 開啟這個檔案即可(雙擊檔案,或拖進瀏覽器視窗)。它只會連到你的 Supabase 專案與 jsdelivr(載入 supabase-js),沒有其他網路連線。</p>
+
+<div class="warn"><p><strong>私鑰只留在這個頁面。</strong>步驟 1 產生的私鑰只存在於這個分頁的記憶體,關掉分頁就消失;請不要貼到聊天、不要提交到 git。這把是測試專用的鑰匙,測完請從儀表板移除。</p></div>
+
+<h2>步驟 1:產生測試用的簽章金鑰</h2>
+<button id="btnKey">產生 ES256 金鑰</button>
+<label for="jwk">私鑰(JWK)</label>
+<textarea id="jwk" spellcheck="false" placeholder="按上面的按鈕產生,或貼上你已有的"></textarea>
+<button id="copyJwk" class="sec">複製私鑰</button>
+<p class="mut">接著到 Supabase 儀表板:<strong>Project Settings → JWT Keys → Create a new Standby Key</strong>,勾選 <strong>Import an existing private key</strong>,貼上上面的私鑰,建立。如果建立後下一步訂閱失敗並顯示簽章或金鑰錯誤,再把這把 Standby 金鑰切換成 <em>in use</em>(切換前請先確認你不是在正式環境)。</p>
+
+<h2>步驟 2:在 SQL Editor 執行設定</h2>
+<p>到儀表板 <strong>SQL Editor</strong>,貼上並執行下面這段(只在測試用的專案執行):</p>
+<pre id="sqlSetup">create policy p1_probe_read on realtime.messages for select to authenticated
+using ( realtime.messages.extension = 'broadcast' and (select realtime.topic()) = 'room:' || (auth.jwt() ->> 'room_id') );
+
+create or replace function public.p1_send(p_room text, p_seq int) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform realtime.send(jsonb_build_object('seq', p_seq, 'type', 'chat', 'text', 'hello ' || p_seq), 'chat', 'room:' || p_room, true);
+end $$;</pre>
+<button id="copySetup" class="sec">複製這段 SQL</button>
+
+<h2>步驟 3:填入專案資訊並連線</h2>
+<label for="url">Project URL(例如 https://abcdefgh.supabase.co)</label>
+<input id="url" placeholder="https://&lt;ref&gt;.supabase.co" autocomplete="off">
+<label for="pub">Publishable key(sb_publishable_… 開頭;不是 secret key)</label>
+<input id="pub" placeholder="sb_publishable_..." autocomplete="off">
+<label for="ttl">每把測試 JWT 的有效秒數(建議 90)</label>
+<input id="ttl" type="number" min="30" max="600" value="90">
+<p>
+  <button id="btnConnect">連線並訂閱(測試 1 到 3)</button>
+</p>
+
+<h2>步驟 4:收訊息、換新、等到期</h2>
+<p>連線成功後,每做一步,就到 SQL Editor 執行對應的指令,這個頁面會即時顯示有沒有收到(不需要掐時間)。</p>
+<ol>
+  <li>執行 <code>select public.p1_send('ABC', 1);</code> 然後看下方「收到訊息」。</li>
+  <li>按 <button id="btnRefresh" class="sec" disabled>換新 JWT(setAuth)</button> 再執行 <code>select public.p1_send('ABC', 2);</code>。</li>
+  <li>按 <button id="btnExpire" class="sec" disabled>開始等待到期</button> (之後不要再換新),看倒數歸零後,<strong>再過約 10 秒</strong>執行 <code>select public.p1_send('ABC', 3);</code>,並觀察記錄。</li>
+</ol>
+<p>目前最新 JWT 剩餘:<span id="countdown">—</span></p>
+
+<h2>結果</h2>
+<table aria-label="測試結果">
+  <thead><tr><th>項目</th><th>結果</th><th>備註</th></tr></thead>
+  <tbody id="results"></tbody>
+</table>
+
+<h2>記錄</h2>
+<div id="log" role="log" aria-live="off"></div>
+
+<h2>把結果貼回給我</h2>
+<button id="btnReport">產生回報文字</button>
+<button id="copyReport" class="sec">複製回報文字</button>
+<pre id="report">(按「產生回報文字」)</pre>
+<p class="mut">回報文字不含私鑰與金鑰,只有各項結果、錯誤訊息與時間;Project URL 會被遮成 ref 的前兩個字元。</p>
+
+<h2>步驟 5:清理(測完一定要做)</h2>
+<pre id="sqlClean">drop policy p1_probe_read on realtime.messages;
+drop function public.p1_send(text,int);</pre>
+<button id="copyClean" class="sec">複製清理 SQL</button>
+<p>另外請到 <strong>JWT Keys</strong> 把這把測試金鑰移除(如果你曾經把它切成 in use,先把原本的金鑰切回 in use 再移除)。</p>
+
+<details>
+  <summary>如果 realtime.send 沒有任何訊息:檢查分割區</summary>
+  <p>在 SQL Editor 執行下面這段。若結果是空的,代表 Realtime 還沒建立今天的分割區,<code>realtime.send</code> 會靜默丟棄訊息;請先讓任何一個 Realtime 連線訂閱成功一次(上面的「連線並訂閱」就會),再重試。</p>
+  <pre>select c.relname from pg_inherits i join pg_class c on c.oid=i.inhrelid where i.inhparent='realtime.messages'::regclass;</pre>
+</details>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const enc = new TextEncoder();
+const b64 = (buf) => { let s = ""; for (const b of new Uint8Array(buf)) s += String.fromCharCode(b); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const b64s = (str) => b64(enc.encode(str));
+const t0 = Date.now();
+const stamp = () => ((Date.now() - t0) / 1000).toFixed(1).padStart(6) + "s";
+const logLines = [];
+function log(msg) { const line = stamp() + "  " + msg; logLines.push(line); const el = $("log"); el.textContent += line + "\n"; el.scrollTop = el.scrollHeight; }
+
+// ---- 結果表 ----
+const ITEMS = [
+  ["own", "訂閱自己房間(room:ABC)"],
+  ["other", "訂閱他房(room:XYZ)被拒絕"],
+  ["send", "客戶端自己送出事件被拒絕(有 ack)"],
+  ["seq1", "資料庫端 realtime.send 的訊息被遞送(seq 1,完整 payload)"],
+  ["seq2", "setAuth 換新後訂閱不中斷、仍收到訊息(seq 2)"],
+  ["expire", "到期且未換新之後的行為(觀察項,不是對錯)"],
+];
+const state = {}; // key -> { r: 'PASS'|'FAIL'|'WAIT'|'OBS', note }
+for (const [k] of ITEMS) state[k] = { r: "WAIT", note: "尚未測試" };
+function setR(k, r, note = "") { state[k] = { r, note }; renderResults(); log(`[結果] ${k}: ${r} ${note}`); }
+function renderResults() {
+  const tb = $("results"); tb.textContent = "";
+  for (const [k, name] of ITEMS) {
+    const tr = document.createElement("tr");
+    for (const text of [name, state[k].r === "WAIT" ? "待測" : state[k].r === "OBS" ? "觀察" : state[k].r, state[k].note]) { const td = document.createElement("td"); td.textContent = text; tr.append(td); }
+    tr.children[1].className = state[k].r;
+    tb.append(tr);
+  }
+}
+renderResults();
+
+// ---- 金鑰與 JWT ----
+async function keygen() {
+  const kp = await crypto.subtle.generateKey(
+    { name: "ECDSA", namedCurve: "P-256" },
+    true,
+    ["sign", "verify"]
+  );
+
+  const jwk = await crypto.subtle.exportKey("jwk", kp.privateKey);
+  jwk.kid = crypto.randomUUID();
+  jwk.alg = "ES256";
+  jwk.use = "sig";
+  jwk.key_ops = ["sign", "verify"];
+
+  return jwk;
+}
+async function mint(jwk, claims, ttlSec) {
+  const key = await crypto.subtle.importKey("jwk", jwk, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const head = b64s(JSON.stringify({ alg: "ES256", typ: "JWT", kid: jwk.kid }));
+  const now = Math.floor(Date.now() / 1000);
+  const body = b64s(JSON.stringify({ role: "authenticated", aud: "authenticated", iat: now, exp: now + ttlSec, ...claims }));
+  const sig = await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, enc.encode(head + "." + body));
+  return { token: head + "." + body + "." + b64(sig), exp: now + ttlSec };
+}
+
+// ---- 複製 ----
+async function copy(text, btn) {
+  const orig = btn.textContent;
+  try { await navigator.clipboard.writeText(text); btn.textContent = "已複製"; }
+  catch { const ta = document.createElement("textarea"); ta.value = text; document.body.append(ta); ta.select(); try { document.execCommand("copy"); btn.textContent = "已複製"; } catch { btn.textContent = "請手動選取複製"; } ta.remove(); }
+  setTimeout(() => { btn.textContent = orig; }, 1500);
+}
+$("copyJwk").onclick = (e) => copy($("jwk").value, e.target);
+$("copySetup").onclick = (e) => copy($("sqlSetup").textContent, e.target);
+$("copyClean").onclick = (e) => copy($("sqlClean").textContent, e.target);
+$("btnKey").onclick = async () => { const jwk = await keygen(); $("jwk").value = JSON.stringify(jwk); log("已產生金鑰 kid=" + jwk.kid); };
+
+// ---- 連線與測試 ----
+let sb = null, jwk = null, own = null, latestExp = 0, expireWatch = false, refreshed = false;
+const got = [];
+let countdownTimer = null;
+function startCountdown() {
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(() => {
+    const left = latestExp - Math.floor(Date.now() / 1000);
+    $("countdown").textContent = latestExp ? (left > 0 ? left + " 秒" : "已過期 " + (-left) + " 秒") : "—";
+  }, 500);
+}
+function subscribe(client, topic, ack) {
+  return new Promise((resolve) => {
+    const ch = client.channel(topic, { config: { private: true, broadcast: { ack: !!ack, self: false } } });
+    let settled = false;
+    ch.on("broadcast", { event: "chat" }, (m) => {
+      got.push({ topic, at: Date.now(), payload: m.payload });
+      log(`收到訊息 ${topic}: ${JSON.stringify(m.payload)}`);
+      const seq = m.payload && m.payload.seq;
+      if (topic === "room:ABC" && seq === 1) setR("seq1", "PASS", JSON.stringify(m.payload));
+      if (topic === "room:ABC" && seq === 2) setR("seq2", refreshed ? "PASS" : "WAIT", refreshed ? "換新後仍收到:" + JSON.stringify(m.payload) : "尚未按換新");
+      if (topic === "room:ABC" && seq === 3) setR("expire", "OBS", "到期後仍收到 seq 3(JWT 到期後訂閱沒有被中斷)");
+    });
+    ch.subscribe((status, err) => {
+      log(`channel ${topic} 狀態: ${status}${err ? " " + (err.message || JSON.stringify(err)) : ""}`);
+      if (!settled) { settled = true; resolve({ ch, status, err }); }
+      else if (topic === "room:ABC" && expireWatch && (status === "CLOSED" || status === "CHANNEL_ERROR" || status === "TIMED_OUT")) {
+        setR("expire", "OBS", "到期後頻道狀態變成 " + status + "(連線被中斷或拒絕)");
+      }
+    });
+  });
+}
+$("btnConnect").onclick = async () => {
+  const btn = $("btnConnect"); btn.disabled = true;
+  try {
+    // 重新連線時先關掉上一次的連線,否則舊連線(舊 JWT)的頻道會繼續出現在記錄裡,混淆到期行為的觀察(2026-11-26 實測發現)
+    if (sb) { try { await sb.removeAllChannels(); sb.realtime.disconnect(); } catch {} sb = null; own = null; refreshed = false; expireWatch = false; log("已關閉上一次的連線"); }
+    if (!window.supabase) throw new Error("supabase-js 沒有載入成功(檢查網路是否能連到 cdn.jsdelivr.net)");
+    jwk = JSON.parse($("jwk").value);
+    const url = $("url").value.trim(), pub = $("pub").value.trim();
+    if (!/^https:\/\/[a-z0-9]+\.supabase\.co\/?$/.test(url)) throw new Error("Project URL 格式不對");
+    if (!pub.startsWith("sb_publishable_")) throw new Error("請填 Publishable key(sb_publishable_ 開頭)");
+    const ttl = Math.max(30, Math.min(600, Number($("ttl").value) || 90));
+    sb = window.supabase.createClient(url, pub, { realtime: { params: { eventsPerSecond: 10 } } });
+    const a = await mint(jwk, { room_id: "ABC", player_id: "p1" }, ttl);
+    latestExp = a.exp; startCountdown();
+    await sb.realtime.setAuth(a.token);
+    log("已用自簽 JWT 呼叫 setAuth(kid=" + jwk.kid + ",有效 " + ttl + " 秒)");
+
+    own = await subscribe(sb, "room:ABC", true);
+    if (own.status === "SUBSCRIBED") setR("own", "PASS", "SUBSCRIBED"); else setR("own", "FAIL", String(own.status) + (own.err ? " " + (own.err.message || "") : ""));
+
+    const other = await subscribe(sb, "room:XYZ", false);
+    if (other.status !== "SUBSCRIBED") setR("other", "PASS", String(other.status)); else setR("other", "FAIL", "他房竟然訂閱成功");
+
+    if (own.status === "SUBSCRIBED") {
+      const r = await own.ch.send({ type: "broadcast", event: "chat", payload: { seq: 999, text: "client-send" } });
+      if (r !== "ok") setR("send", "PASS", "send 回傳 " + r); else setR("send", "FAIL", "send 回傳 ok:客戶端可以寫入,請檢查 realtime.messages 的 insert 政策");
+      $("btnRefresh").disabled = false; $("btnExpire").disabled = false;
+      log("連線完成。現在到 SQL Editor 執行: select public.p1_send('ABC', 1);");
+    } else {
+      log("自己房間訂閱失敗,後面的步驟無法進行。常見原因:(1) 金鑰沒有成功匯入或還沒切成 in use (2) 步驟 2 的 SQL 沒執行 (3) Project URL/Publishable key 填錯。");
+    }
+  } catch (e) { log("錯誤: " + (e && e.message ? e.message : e)); }
+  btn.disabled = false;
+};
+$("btnRefresh").onclick = async () => {
+  const ttl = Math.max(30, Math.min(600, Number($("ttl").value) || 90));
+  const a = await mint(jwk, { room_id: "ABC", player_id: "p1" }, ttl);
+  latestExp = a.exp; refreshed = true; expireWatch = false;
+  await sb.realtime.setAuth(a.token);
+  log("已換新 JWT(setAuth)。現在執行: select public.p1_send('ABC', 2);");
+  setR("seq2", "WAIT", "已換新,等待 seq 2");
+};
+$("btnExpire").onclick = () => {
+  expireWatch = true;
+  setR("expire", "WAIT", "等待到期;之後不要再換新");
+  log("開始等待最新 JWT 到期。倒數歸零後約 10 秒,執行: select public.p1_send('ABC', 3);");
+};
+$("btnReport").onclick = () => {
+  const ref = ($("url").value.match(/^https:\/\/([a-z0-9]+)\./) || [])[1] || "?";
+  const out = { tool: "p1-realtime-check.html", userAgent: navigator.userAgent, project: ref.slice(0, 2) + "…", supabaseJs: "2.45.4", ttlSeconds: Number($("ttl").value),
+    results: Object.fromEntries(Object.entries(state).map(([k, v]) => [k, v])), messages: got.map((g) => ({ afterSec: ((g.at - t0) / 1000).toFixed(1), topic: g.topic, payload: g.payload })), log: logLines.slice(-60) };
+  $("report").textContent = JSON.stringify(out, null, 2);
+};
+$("copyReport").onclick = (e) => copy($("report").textContent, e.target);
+log("頁面就緒。");
+</script>
+</body>
+</html>

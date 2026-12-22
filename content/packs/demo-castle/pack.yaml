@@ -1,0 +1,39 @@
+# 示範匯入包:由舊版 PuzzleSeed.gs 的「示範:古堡驚魂」轉成。
+# 答案一律加引號,避免被 YAML 轉型(例如 007 會變成 7)。
+theme:
+  id: demo-castle
+  name: "示範:古堡驚魂"
+  description: "示範用的小題庫:十個一分鐘內可以解開的小謎題。"
+  mode: random
+  pick: 5
+puzzles:
+  - id: demo-01
+    question: "保險箱鎖上刻著:『二加二,再乘以十』。密碼是?"
+    answer: "40"
+  - id: demo-02
+    question: "牆上的畫像背後貼著一張紙條:『彩虹有幾種顏色?』"
+    answer: "7"
+  - id: demo-03
+    question: "地上散落著撲克牌,只有一張紅心A,若A算作1,這張牌的點數是多少?"
+    answer: "1"
+  - id: demo-04
+    question: "門把上刻著:『一週有幾天?』"
+    answer: "7"
+  - id: demo-05
+    question: "壁爐旁的字條寫著:『時鐘的時針一天走幾圈?』"
+    answer: "2"
+  - id: demo-06
+    question: "抽屜裡的紙條寫著:『三角形有幾個角?』"
+    answer: "3"
+  - id: demo-07
+    question: "窗台上放著一顆骰子,寫著:『骰子最大的點數是幾?』"
+    answer: "6"
+  - id: demo-08
+    question: "地圖上圈出一個地方,旁邊寫著:『一年有幾個月?』"
+    answer: "12"
+  - id: demo-09
+    question: "櫃子上貼著:『標準棋盤有幾格?(8x8)』"
+    answer: "64"
+  - id: demo-10
+    question: "最後的大門上寫著:『escape room 這個詞,room 有幾個字母?』"
+    answer: "4"

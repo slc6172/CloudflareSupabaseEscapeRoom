@@ -1,0 +1,52 @@
+# 合併之前的驗證:只在 Pull Request 時執行,只驗證、不部署,不使用任何部署憑證。
+# 步驟與 deploy.yml 的 verify 完全相同(test/ci/workflow-policy.test.ts 會逐步比對,避免兩邊走樣)。
+# 為什麼獨立成一個檔案:deploy.yml 的觸發條件被政策測試鎖定為「push main 與手動」,PR 絕不能走到部署。
+# 不使用 pull_request_target(它會讓外部 PR 的程式碼在有權限的環境執行)。
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# 同一個 PR 又收到新的推送時,取消還在跑的舊驗證(省 Actions 分鐘數);部署工作流程不可取消,這個可以,因為它只驗證。
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    # gitleaks-action 在 PR 事件要透過 API 列出這個 PR 的 commit,私人 Repository 需要唯讀的 pull-requests 權限(只讀,沒有任何寫入)。
+    permissions:
+      contents: read
+      pull-requests: read
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 安裝 PostgREST(固定版本與雜湊)
+        run: bash scripts/ci/install-postgrest.sh
+      - run: npm run typecheck
+      - name: 驗證設定檔並確認產生檔是最新的
+        run: npm run config:check
+      - name: 檢查遷移(檔名與順序、已發佈的不可修改、基準之後只加不改壞)
+        run: node scripts/ci/check-migrations.mjs
+      - name: 離線檢查匯入包(格式、答案轉型、ID 唯一、pick 界線)
+        run: node scripts/content/import.mjs --check
+      - name: S1 / 政策測試(本機 Postgres + PostgREST + workerd)
+        run: npm test
+      - name: 掃描洩漏的密鑰
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          # 個人帳號的 repo 免授權碼;但 action 要用 API 確認帳號類型,沒帶 token 會被限流而誤判成需要授權碼。
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

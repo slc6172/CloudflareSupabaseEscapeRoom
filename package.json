@@ -1,0 +1,36 @@
+{
+  "name": "escape-room-v3",
+  "description": "多人文字解謎遊戲(逃脫房間):Cloudflare Workers + Supabase,純瀏覽器即可部署",
+  "license": "MIT",
+  "author": "slc6172",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build:web": "vite build web",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.worker.json && tsc -p tsconfig.web.json && tsc -p tsconfig.test.json && deno check supabase/functions/credential/index.ts test/support/credential-server.ts test/deno/hash-vectors.ts",
+    "config:validate": "node scripts/config/validate.mjs",
+    "config:gen": "node scripts/config/gen-shared.mjs",
+    "config:check": "node scripts/config/validate.mjs && node scripts/config/gen-shared.mjs --check",
+    "migrations:check": "node scripts/ci/check-migrations.mjs",
+    "migrations:baseline": "node scripts/ci/check-migrations.mjs --update-baseline"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261030.1",
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "^26.6.6",
+    "axe-core": "4.14.1",
+    "deno": "^2.9.6",
+    "jsdom": "^31.3.0",
+    "sharp": "^0.35.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.176.2",
+    "yaml": "^2.9.1"
+  },
+  "dependencies": {
+    "@supabase/realtime-js": "2.10.2",
+    "zod": "^4.6.7"
+  }
+}

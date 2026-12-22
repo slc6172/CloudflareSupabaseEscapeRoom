@@ -1,0 +1,36 @@
+{
+  "name": "escape-room-staging",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-10-01",
+  // 只有 /api/* 先進 Worker;找不到的靜態路徑由資產層直接回 404(需要 404.html),不計入 Worker 請求。
+  "assets": { "directory": "./dist", "run_worker_first": ["/api/*"], "not_found_handling": "404-page" },
+  // 每日保活:每天 03:23 UTC 觸發一次排程處理常式,只碰一次資料庫(同 /api/health),不呼叫清除、不依賴 pg_cron。
+  // prod 用自己的 Worker 設定;兩個環境各有一個排程。
+  "triggers": { "crons": ["23 3 * * *"] },
+  // IP 層濫用煞車:Rate Limiting 綁定,key 是 IP 雜湊。只擋明顯的洪水,不是精確配額(各機房獨立、最終一致)。
+  // 週期只能是 10 或 60 秒。namespace_id 在同一個 Cloudflare 帳號內唯一;prod 必須用不同的值,否則 staging 與 prod 共用計數。
+  "ratelimits": [
+    { "name": "API_LIMITER", "namespace_id": "21001", "simple": { "limit": 600, "period": 60 } },
+    { "name": "CREATE_LIMITER", "namespace_id": "21002", "simple": { "limit": 10, "period": 60 } },
+    { "name": "JOIN_LIMITER", "namespace_id": "21003", "simple": { "limit": 30, "period": 60 } }
+  ],
+  // prod:用 `wrangler deploy --env production`。環境的設定不會繼承上面的綁定,所以全部明列。
+  // 自己的 Worker 名稱、排程、限流命名空間(與 staging 不同,否則兩個環境共用計數);專案專屬的網址一樣由部署流程帶入。
+  "env": {
+    "production": {
+      "name": "escape-room-prod",
+      "main": "src/worker/index.ts",
+      "compatibility_date": "2026-10-01",
+      "assets": { "directory": "./dist", "run_worker_first": ["/api/*"], "not_found_handling": "404-page" },
+      "triggers": { "crons": ["23 3 * * *"] },
+      "ratelimits": [
+        { "name": "API_LIMITER", "namespace_id": "22001", "simple": { "limit": 600, "period": 60 } },
+        { "name": "CREATE_LIMITER", "namespace_id": "22002", "simple": { "limit": 10, "period": 60 } },
+        { "name": "JOIN_LIMITER", "namespace_id": "22003", "simple": { "limit": 30, "period": 60 } }
+      ]
+    }
+  }
+
+  // 資料庫的 REST 位址由部署流程依 GitHub Variable SUPABASE_PROJECT_REF 自動帶入(--var),這裡不放任何專案專屬的設定。
+  // 執行期密鑰 SECRET_KEY、IP_HASH_SECRET 不放在這裡,見 docs/runtime-secrets.md。
+}

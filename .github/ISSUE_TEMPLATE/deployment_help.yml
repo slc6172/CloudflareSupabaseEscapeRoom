@@ -1,0 +1,44 @@
+name: 部署問題
+description: 照部署手冊操作時卡住了
+labels: ["deployment"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        請先看 `docs/deployment-manual.md` 第 13 節「常見問題排除」。
+        **貼日誌之前,請先確認裡面沒有密鑰、Token 或密碼。** GitHub 會把 Secrets 的值遮成 `***`,但你自己手動貼的內容不會。
+  - type: input
+    id: step
+    attributes:
+      label: 你卡在手冊的哪一節?
+      placeholder: 例如:第 9 節「第一次部署」
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: 失敗發生在哪裡?
+      options:
+        - GitHub Actions 的 verify
+        - GitHub Actions 的 deploy-staging
+        - GitHub Actions 的 deploy-prod
+        - Supabase 儀表板
+        - Cloudflare 儀表板
+        - 網站打開後的畫面
+        - 其他
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: 第一個失敗步驟的錯誤訊息
+      description: 到 Actions → 失敗的執行 → 展開第一個紅色叉叉的步驟,貼上最後 20 到 40 行。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: 你已經試過什麼?
+    validations:
+      required: false

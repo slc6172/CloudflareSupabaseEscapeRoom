@@ -1,0 +1,24 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ],
+    "types": [
+      "node",
+      "vite/client"
+    ]
+  },
+  "include": [
+    "test",
+    "web/src",
+    "shared",
+    "vitest.config.ts"
+  ],
+  "exclude": [
+    "test/support/credential-server.ts",
+    "test/deno"
+  ]
+}

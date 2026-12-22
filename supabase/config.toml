@@ -1,0 +1,9 @@
+# 只供 Supabase CLI 的 link / db push / functions deploy 使用;本機測試堆疊不是 supabase start。
+project_id = "escape-room"
+
+[db]
+major_version = 17
+
+# Credential Service:平台的 JWT 驗證關閉(新式 sb_secret_ 金鑰不是 JWT),由函式自己以 apikey 驗證呼叫者。
+[functions.credential]
+verify_jwt = false

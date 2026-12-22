@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.wrangler/
+.dev.vars
+web/public/themes.json
+web/public/media/
+.env
+.env.*
+!.env.example
+*.zip
+.DS_Store
+.mycr/

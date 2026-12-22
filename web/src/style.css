@@ -1,0 +1,139 @@
+/*
+ * 設計語彙:「檔案室」。青灰色的檔案櫃做底、墨色的字、青銅綠(verdigris)只用在主要動作、選取狀態與焦點;
+ * 房間代碼是一枚黃銅鑰匙牌(整個介面唯一的暖色)。深色模式是夜裡的檔案室(深青黑,不是純黑)。字型一律用系統字型(內容安全政策不允許外部字型)。
+ * 所有顏色都只定義在下面兩個 :root 區塊(測試 test/s3/contrast.test.ts 會逐組計算對比);其他地方一律用 var(--…)。
+ * 沒有動畫與轉場:這是刻意的(前庭障礙與減少動態的使用者不需要任何例外)。
+ */
+:root {
+  color-scheme: light dark;
+  /* 頁面底色(青灰)、卡片底色(更亮的紙面)、文字(墨)、次要文字 */
+  --bg: #e9efeb; --surface: #f8fbf9; --fg: #1a2420; --muted: #4f5f57;
+  /* --border 只用於裝飾;控制項的邊界要有 3:1 對比(WCAG 1.4.11),所以另有 --control-border。 */
+  --border: #ced9d3; --control-border: #6c7f76;
+  /* 青銅綠:主要按鈕底色、焦點框、連結。--focus-strong 是按鈕的懸停色;--accent-soft 是選取與題目的淡底色。 */
+  --focus: #1b5a5c; --focus-strong: #11413f; --link: #1b5a5c; --accent-soft: #d6e7e0;
+  --error-bg: #fbe7e1; --error-fg: #8c2217;
+  /* 黃銅:房間代碼鑰匙牌與破關訊息 */
+  --tag-bg: #efdfae; --tag-border: #b58d2c; --shadow: #c8d4ce;
+  --radius: .75rem; --radius-sm: .5rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121a17; --surface: #1b2622; --fg: #e8efeb; --muted: #a9b9b1;
+    --border: #2e3d37; --control-border: #85978e;
+    --focus: #6fc7bf; --focus-strong: #98dcd5; --link: #7fd0c8; --accent-soft: #1f3a34;
+    --error-bg: #3a1a15; --error-fg: #ffcfc4;
+    --tag-bg: #3d3118; --tag-border: #a98536; --shadow: #080c0a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+html { -webkit-text-size-adjust: 100%; }
+body { font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; font-size: 1rem; line-height: 1.7; accent-color: var(--focus); caret-color: var(--focus); }
+::selection { background: var(--accent-soft); color: var(--fg); }
+main { max-width: 40rem; margin: 0 auto; padding: 2rem 1.25rem 1.5rem; }
+footer { max-width: 40rem; margin: 0 auto; padding: 0 1.25rem 2rem; font-size: .9rem; }
+footer a { display: inline-block; padding: .5rem 0; }
+noscript { display: block; max-width: 40rem; margin: 0 auto; padding: 0 1.25rem 2rem; }
+
+/* 文字:固定的 rem 階層(內文 1 → 小標 1.25 → 大標 1.75);標題上方的空間大於下方。 */
+h1, h2, h3 { line-height: 1.3; text-wrap: balance; }
+h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.01em; margin: 0 0 .5rem; }
+h2 { font-size: 1.25rem; font-weight: 700; margin: 2rem 0 .5rem; }
+h3 { font-size: 1.0625rem; font-weight: 700; margin: 1.25rem 0 .4rem; }
+p { margin: 0 0 1rem; text-wrap: pretty; }
+ul, ol { margin: 0 0 1rem; padding-left: 1.25rem; }
+li { margin: .3rem 0; }
+code { font-family: ui-monospace, monospace; font-size: .9em; background: var(--accent-soft); padding: .1em .4em; border-radius: .3rem; }
+a { color: var(--link); text-underline-offset: .2em; }
+a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+h1:focus { outline: 2px solid var(--focus); outline-offset: 2px; }
+.screen > h1 + p { color: var(--muted); margin-bottom: 1.5rem; }
+
+/* 訊息 */
+.error:empty { display: none; }
+.error { background: var(--error-bg); color: var(--error-fg); border: 1px solid var(--error-fg); border-radius: var(--radius-sm); padding: .7rem .9rem; margin-bottom: 1rem; }
+.field-error { color: var(--error-fg); margin: 0; min-height: 0; font-size: .9375rem; }
+.field-error:empty { display: none; }
+
+/* 表單 */
+form { display: grid; gap: .5rem; }
+form[data-form="join"], form[data-form="create"] { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.25rem; margin-bottom: 1.5rem; gap: .6rem; box-shadow: 0 1px 0 var(--shadow), 0 14px 24px -18px var(--shadow); }
+form[data-form="join"] h2, form[data-form="create"] h2 { margin-top: 0; }
+.field { display: flex; flex-direction: column; gap: .3rem; margin-bottom: .4rem; }
+.field label { font-weight: 600; font-size: .9375rem; }
+input { font: inherit; min-height: 2.75rem; padding: .55rem .75rem; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--bg); color: var(--fg); }
+input:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+input[aria-invalid="true"] { border-color: var(--error-fg); }
+
+/* 按鈕:同一套形狀。主要動作(送出)用青銅綠底;其他是紙色底加框線。 */
+button { font: inherit; font-weight: 600; min-height: 2.75rem; padding: .55rem 1.1rem; border: 1px solid var(--control-border); border-radius: var(--radius-sm); background: var(--surface); color: var(--fg); cursor: pointer; }
+button:hover:not(:disabled) { background: var(--accent-soft); }
+button[type="submit"] { border-color: var(--focus); background: var(--focus); color: var(--bg); }
+button[type="submit"]:hover:not(:disabled) { border-color: var(--focus-strong); background: var(--focus-strong); }
+button:disabled { opacity: .6; cursor: progress; }
+button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+button.logout { min-height: 2.25rem; padding: .3rem .9rem; font-weight: 500; background: transparent; margin-bottom: 1.25rem; }
+
+/* 登入畫面的題庫清單:每一項是一張可選取的卡片;選取狀態用框線、底色與單選鈕一起表達(不只靠顏色)。 */
+ul.themes { list-style: none; padding: 0; margin: 0 0 .75rem; display: grid; gap: .6rem; }
+ul.themes li { margin: 0; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); }
+ul.themes li:has(input:checked) { border-color: var(--focus); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--focus); }
+ul.themes label { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: .75rem; align-items: start; padding: .8rem 1rem; cursor: pointer; }
+ul.themes label > :not(input) { grid-column: 2; }
+ul.themes p { margin: .2rem 0; color: var(--muted); }
+ul.themes .size { font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+ul.themes input[type="radio"] { grid-row: 1 / span 3; margin: .2rem 0 0; width: 1.25rem; height: 1.25rem; min-height: 0; padding: 0; }
+
+/* 房間:鑰匙牌、進度、題目(檔案卡)、破關 */
+.room { display: grid; gap: .25rem; }
+.room-code { display: flex; align-items: center; gap: .6rem; margin: 0; color: var(--muted); }
+.room-code strong { font-family: ui-monospace, monospace; font-size: 1.5rem; font-weight: 700; letter-spacing: .18em; color: var(--fg); background: var(--tag-bg); border: 1px solid var(--tag-border); border-radius: .4rem; padding: .1rem .7rem .1rem .85rem; }
+.room-theme { margin: 0; }
+.room-player { margin: 0; color: var(--muted); }
+.room-player strong { color: var(--fg); }
+.progress { margin: .75rem 0 .25rem; font-size: .875rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.question { background: var(--accent-soft); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.15rem; margin: .25rem 0 1rem; font-size: 1.125rem; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.solved { font-size: 1.3rem; font-weight: 700; text-align: center; background: var(--tag-bg); border: 1px solid var(--tag-border); border-radius: var(--radius); padding: 1.25rem 1rem; margin: .75rem 0 1rem; }
+.room-body .question:focus, .room-body .solved:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+.answer, .chat, .review { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem 1.15rem; margin: 0 0 1.25rem; }
+.answer h2, .chat h2, .review h2 { margin-top: 0; }
+.answer form, .chat form { margin: 0; }
+.answer button[type="submit"], .chat button[type="submit"] { justify-self: start; }
+.answer-status { min-height: 1.5em; margin: .25rem 0 0; }
+
+/* 聊天:記錄是一個可捲動的凹下去的區域 */
+.chat-log { list-style: none; margin: 0 0 .9rem; padding: .35rem .8rem; max-height: min(16rem, 32vh); min-height: 6rem; overflow-y: auto; overflow-wrap: anywhere; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg); scrollbar-color: var(--control-border) var(--bg); }
+.chat-log:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.chat-log ol { list-style: none; margin: 0; padding: 0; }
+.chat-log li { margin: 0; padding: .35rem 0; }
+.chat-log li + li { border-top: 1px solid var(--border); }
+.chat-log li.system { font-style: italic; color: var(--muted); }
+.chat-log .who { margin-right: .25rem; }
+
+/* 關卡回顧 */
+.review-stages { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.review-view { background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: .9rem 1rem; margin-bottom: .75rem; }
+.review-view h3 { margin-top: 0; }
+.review-view h3:focus { outline: 2px solid currentColor; outline-offset: 2px; }
+.review-empty, .review-truncated { color: var(--muted); }
+.review-status { min-height: 1.5em; margin: 0; }
+
+/* 題目附圖:不超出欄寬、等比例縮放;有寬高屬性時瀏覽器先保留空間,載入時版面不跳動。 */
+.question-media { display: flex; flex-direction: column; gap: .5rem; margin: .75rem 0 1rem; }
+.question-media img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+.media-error { margin: 0; padding: .5rem .75rem; border: 1px dashed var(--control-border); border-radius: var(--radius-sm); color: var(--muted); }
+
+/* 版面:窄螢幕單欄由上而下;寬螢幕題目與答題在左、聊天在右,聊天記錄的高度改以視窗高度為基準,整個房間盡量在一頁內。 */
+.room-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 1.5rem; }
+@media (min-width: 56rem) {
+  main:has(.room-layout) { max-width: 64rem; }
+  .room-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  .room-side { position: sticky; top: 1rem; }
+  .chat-log { max-height: 55vh; }
+}
+
+/* 降級:固定的「暫時忙碌」畫面,蓋住整個畫面(下面的內容仍在,但 inert)。 */
+.busy-screen { position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 1.25rem; text-align: center; background: var(--bg); color: var(--fg); }
+.busy-screen h1:focus { outline: 2px solid var(--focus); outline-offset: 4px; }
+.busy-screen p { max-width: 32rem; margin: .5rem 0 0; color: var(--muted); }

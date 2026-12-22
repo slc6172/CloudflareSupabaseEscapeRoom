@@ -1,0 +1,200 @@
+{
+  "_說明": "單一來源:所有可調整的上限。值必須在 min–max(整數)或 allowed(集合與列舉)之內;資料庫另有不可由此檔放寬的信封(見 supabase/migrations/*_config.sql)。修改後 push main,CI 會驗證並同步到資料庫,60 秒內生效。",
+  "version": 1,
+  "limits": {
+    "max_players_per_room": {
+      "value": 8,
+      "min": 2,
+      "max": 16
+    },
+    "max_total_rooms": {
+      "value": 300,
+      "min": 10,
+      "max": 2000
+    },
+    "max_active_rooms": {
+      "value": 40,
+      "min": 1,
+      "max": 200
+    },
+    "active_window_minutes": {
+      "value": 10,
+      "min": 1,
+      "max": 60
+    },
+    "max_room_creations_per_hour": {
+      "value": 60,
+      "min": 1,
+      "max": 600
+    },
+    "max_room_creations_per_day": {
+      "value": 150,
+      "min": 1,
+      "max": 2000
+    },
+    "nickname_max": {
+      "value": 20,
+      "min": 8,
+      "max": 32
+    },
+    "pin_min": {
+      "value": 6,
+      "min": 4,
+      "max": 8
+    },
+    "pin_max": {
+      "value": 12,
+      "min": 8,
+      "max": 16
+    },
+    "message_max": {
+      "value": 500,
+      "min": 50,
+      "max": 2000
+    },
+    "room_code_length": {
+      "value": 8,
+      "min": 8,
+      "max": 12
+    },
+    "chat_min_interval_ms": {
+      "value": 1000,
+      "min": 250,
+      "max": 10000
+    },
+    "answer_min_interval_ms": {
+      "value": 2000,
+      "min": 500,
+      "max": 30000
+    },
+    "login_lock_after_failures": {
+      "value": 3,
+      "min": 2,
+      "max": 10
+    },
+    "login_lock_base_seconds": {
+      "value": 30,
+      "min": 5,
+      "max": 300
+    },
+    "login_lock_max_seconds": {
+      "value": 900,
+      "min": 60,
+      "max": 86400
+    },
+    "turnstile_after_aggregate_failures": {
+      "value": 10,
+      "min": 3,
+      "max": 100
+    },
+    "poll_max_messages": {
+      "value": 100,
+      "min": 10,
+      "max": 500
+    },
+    "max_chat_events_per_room": {
+      "value": 2000,
+      "min": 200,
+      "max": 20000
+    },
+    "fallback_poll_seconds": {
+      "value": 30,
+      "min": 10,
+      "max": 120
+    },
+    "realtime_jwt_ttl_minutes": {
+      "value": 15,
+      "min": 5,
+      "max": 60
+    },
+    "session_idle_hours": {
+      "value": 12,
+      "min": 1,
+      "max": 72
+    },
+    "session_absolute_days": {
+      "value": 7,
+      "min": 1,
+      "max": 30
+    },
+    "room_cleanup_days": {
+      "value": 30,
+      "min": 1,
+      "max": 180
+    },
+    "empty_room_cleanup_hours": {
+      "value": 72,
+      "min": 1,
+      "max": 720
+    },
+    "security_events_retention_days": {
+      "value": 30,
+      "min": 7,
+      "max": 90
+    },
+    "puzzle_version_retention_days": {
+      "value": 30,
+      "min": 7,
+      "max": 180
+    },
+    "usage_alert_percent": {
+      "value": 70,
+      "min": 50,
+      "max": 95
+    },
+    "puzzle_pick_min": {
+      "value": 1,
+      "min": 1,
+      "max": 10
+    },
+    "puzzle_pick_max": {
+      "value": 30,
+      "min": 10,
+      "max": 100
+    },
+    "max_sequential_puzzles": {
+      "value": 60,
+      "min": 5,
+      "max": 200
+    },
+    "media_max_bytes_image": {
+      "value": 204800,
+      "min": 10240,
+      "max": 2097152
+    },
+    "media_max_dimension_image": {
+      "value": 1600,
+      "min": 200,
+      "max": 4096
+    },
+    "media_allowed_kinds": {
+      "value": [
+        "image"
+      ],
+      "allowed": [
+        "image",
+        "audio",
+        "video"
+      ]
+    },
+    "media_allowed_mimes": {
+      "value": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ],
+      "allowed": [
+        "image/png",
+        "image/jpeg",
+        "image/webp"
+      ]
+    },
+    "media_delivery": {
+      "value": "assets",
+      "allowed": [
+        "assets",
+        "storage"
+      ]
+    }
+  }
+}

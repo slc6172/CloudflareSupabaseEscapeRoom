@@ -1,0 +1,89 @@
+# 每日彙總與告警。
+# 每天一次呼叫受保護的 daily_summary RPC,輸出前一個 UTC 日曆日的統計;用量超過門檻、額滿拒絕、健康檢查(保活)失敗、彙總失敗
+# 都會自動開一張 GitHub Issue(擁有者收到 email)。部署失敗由 deploy.yml 的 notify-failure 走同一條通道。
+# 這不是即時告警,最長一天的延遲(已知限制)。prod 由 summarize-prod 工作負責:prod 專案還沒設定時整個工作略過。
+# 寫入權限只有「開 Issue」,而且這個 job 不安裝任何相依套件(只執行 repo 內的腳本,沒有第三方程式碼)。
+name: daily-summary
+
+on:
+  schedule:
+    - cron: "17 1 * * *"   # 每天 01:17 UTC(台灣 09:17);在 UTC 午夜之後,「前一日」已完整
+  workflow_dispatch:
+    inputs:
+      test_issue:
+        description: 勾選後一定會開一張「測試告警」Issue,用來確認告警通道(Issues 功能、權限、email 通知)正常
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-summary
+  cancel-in-progress: false
+
+jobs:
+  summarize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      CI_IMPORT_KEY: ${{ secrets.CI_IMPORT_KEY }}
+      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      STAGING_URL: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: 每日彙總(超過門檻、保活失敗會開 Issue)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # 與部署共用的 Cloudflare token;需有 Account → Account Analytics → Read,用來查真實的 Worker 請求數。
+          # 沒有權限或沒設定時,彙總退回資料庫估計並開 Issue,不會失敗。
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ENV_NAME: staging
+          TEST_ISSUE: ${{ inputs.test_issue }}
+        run: |
+          : "${SUPABASE_PROJECT_REF:?缺少 GitHub Variable SUPABASE_PROJECT_REF}"
+          : "${STAGING_URL:?缺少 GitHub Variable STAGING_URL}"
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" HEALTH_URL="${STAGING_URL%/}/api/health" node scripts/ci/daily-summary.mjs
+
+  # prod:與 summarize 完全相同的流程,只換成 prod 的專案、網址、Worker 名稱與 CI_IMPORT_KEY。
+  # 沒有設定 PROD_SUPABASE_PROJECT_REF(prod 還沒建立)就略過,不會每天開一張「彙總失敗」的 Issue。
+  summarize-prod:
+    if: ${{ vars.PROD_SUPABASE_PROJECT_REF != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      CI_IMPORT_KEY: ${{ secrets.PROD_CI_IMPORT_KEY }}
+      PROD_SUPABASE_PROJECT_REF: ${{ vars.PROD_SUPABASE_PROJECT_REF }}
+      PROD_URL: ${{ vars.PROD_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: 每日彙總(prod;超過門檻、保活失敗會開 Issue)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          ENV_NAME: prod
+          WORKER_NAME: escape-room-prod
+          TEST_ISSUE: ${{ inputs.test_issue }}
+        run: |
+          : "${PROD_SUPABASE_PROJECT_REF:?缺少 GitHub Variable PROD_SUPABASE_PROJECT_REF}"
+          : "${PROD_URL:?缺少 GitHub Variable PROD_URL}"
+          REST_URL="https://${PROD_SUPABASE_PROJECT_REF}.supabase.co/rest/v1" HEALTH_URL="${PROD_URL%/}/api/health" node scripts/ci/daily-summary.mjs
+

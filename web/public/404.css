@@ -1,0 +1,31 @@
+/* 404 頁面的樣式。顏色變數與 web/src/style.css 完全相同(test/s3/contrast.test.ts 會檢查兩份一致)。這個頁面不經過建置,所以單獨一個檔案。 */
+:root {
+  color-scheme: light dark;
+  /* 頁面底色(青灰)、卡片底色(更亮的紙面)、文字(墨)、次要文字 */
+  --bg: #e9efeb; --surface: #f8fbf9; --fg: #1a2420; --muted: #4f5f57;
+  /* --border 只用於裝飾;控制項的邊界要有 3:1 對比(WCAG 1.4.11),所以另有 --control-border。 */
+  --border: #ced9d3; --control-border: #6c7f76;
+  /* 青銅綠:主要按鈕底色、焦點框、連結。--focus-strong 是按鈕的懸停色;--accent-soft 是選取與題目的淡底色。 */
+  --focus: #1b5a5c; --focus-strong: #11413f; --link: #1b5a5c; --accent-soft: #d6e7e0;
+  --error-bg: #fbe7e1; --error-fg: #8c2217;
+  /* 黃銅:房間代碼鑰匙牌與破關訊息 */
+  --tag-bg: #efdfae; --tag-border: #b58d2c; --shadow: #c8d4ce;
+  --radius: .75rem; --radius-sm: .5rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #121a17; --surface: #1b2622; --fg: #e8efeb; --muted: #a9b9b1;
+    --border: #2e3d37; --control-border: #85978e;
+    --focus: #6fc7bf; --focus-strong: #98dcd5; --link: #7fd0c8; --accent-soft: #1f3a34;
+    --error-bg: #3a1a15; --error-fg: #ffcfc4;
+    --tag-bg: #3d3118; --tag-border: #a98536; --shadow: #080c0a;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--fg); }
+body { font-family: system-ui, -apple-system, 'Segoe UI', 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', sans-serif; line-height: 1.7; }
+main { max-width: 40rem; margin: 0 auto; padding: 4rem 1.25rem; }
+h1 { font-size: 1.75rem; font-weight: 700; letter-spacing: -.01em; line-height: 1.3; margin: 0 0 .5rem; }
+p { margin: 0 0 1rem; }
+a { color: var(--link); text-underline-offset: .2em; display: inline-block; padding: .5rem 0; }
+a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

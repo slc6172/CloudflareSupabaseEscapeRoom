@@ -1,0 +1,12 @@
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; style-src 'self'; connect-src 'self' wss://SUPABASE_PROJECT_REF.supabase.co; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()
+
+# 題目圖片:路徑是隨機 128 位元、內容不會變(換圖會是新的路徑),所以長期快取且不可變。
+# nosniff 與內容安全政策由上面的 /* 提供;這裡不重複,否則同名標頭會被合併成兩份。
+/media/*
+  Cache-Control: public, max-age=31536000, immutable

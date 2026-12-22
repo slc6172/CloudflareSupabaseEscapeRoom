@@ -1,0 +1,40 @@
+name: 錯誤回報
+description: 網站或程式的行為和預期不同
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        謝謝你回報!**請不要貼出金鑰、密碼或 Token。** 如果是安全問題,請不要在這裡回報,見 SECURITY.md。
+  - type: textarea
+    id: what
+    attributes:
+      label: 發生了什麼事?
+      description: 你做了什麼、看到什麼、原本預期看到什麼。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      placeholder: |
+        1. 打開首頁
+        2. 建立房間
+        3. ……
+    validations:
+      required: true
+  - type: textarea
+    id: env
+    attributes:
+      label: 環境
+      description: 瀏覽器與版本、手機或電腦、你部署的 commit(或日期)。
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: 錯誤訊息或日誌
+      description: 畫面上的錯誤文字、瀏覽器主控台的訊息。貼上前請遮掉密鑰。
+      render: text
+    validations:
+      required: false

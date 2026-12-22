@@ -1,0 +1,219 @@
+# prod 的手動部署與回滾。**只有 workflow_dispatch**,沒有 push、排程。
+# 流程與 staging 相同(deploy.yml 的 deploy-staging):驗證 → 檢查憑證 → 遷移 → 設定 → 內容 → Edge Functions → Worker → 冒煙測試。
+# 差異(test/ci/prod-deploy.test.ts 逐項檢查,兩邊的步驟與指令不可以悄悄脫節):
+#   - 憑證與變數用 PROD_ 開頭的名稱(不依賴付費的 GitHub Environments;私人免費 repo 沒有環境審核功能,所以用「手動觸發 + 輸入 prod + 只能從 main」當閘門)。
+#   - Worker 用 `--env production`(wrangler.jsonc 的 env.production:自己的名稱、排程、限流命名空間)。
+#   - 回滾(mode = rollback):重新部署指定的舊 commit 的 Worker 與 Edge Functions;不碰資料庫(不推遷移、不同步設定、不匯入題庫、不跑驗證)。
+#     資料庫保持向前相容(遷移只能加不能改壞,見 scripts/ci/check-migrations.mjs),所以舊版 Worker 可以跑在新版資料庫上。
+# 執行方式與一次性設定見 docs/prod-runbook.md。
+name: deploy-prod
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: deploy = 部署目前 main 的最新 commit(含驗證、資料庫遷移);rollback = 只重新部署指定的舊 commit 的 Worker 與 Edge Functions(不碰資料庫)
+        type: choice
+        options: [deploy, rollback]
+        default: deploy
+      ref:
+        description: rollback 時必填:要回到的 commit 完整 SHA(40 碼)。deploy 請留空
+        type: string
+        required: false
+      confirm:
+        description: 輸入 prod(小寫)才會執行,防止誤觸
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+jobs:
+  # 第一步:檢查輸入與憑證,在任何部署動作(甚至安裝套件)之前。只需要 node。
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_CLI_VERSION: ${{ vars.SUPABASE_CLI_VERSION }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.PROD_SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ vars.PROD_SUPABASE_PROJECT_REF }}
+      CI_IMPORT_KEY: ${{ secrets.PROD_CI_IMPORT_KEY }}
+      PROD_URL: ${{ vars.PROD_URL }}
+      SUPABASE_PUBLISHABLE_KEY: ${{ vars.PROD_SUPABASE_PUBLISHABLE_KEY }}
+      TURNSTILE_SITE_KEY: ${{ vars.PROD_TURNSTILE_SITE_KEY }}
+      # staging 的值只用來交叉檢查「prod 沒有指到 staging」;後面的部署工作拿不到。
+      STAGING_SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      STAGING_URL: ${{ vars.STAGING_URL }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: 檢查手動觸發的輸入(確認字樣、模式、commit、只能從 main)
+        env:
+          INPUT_CONFIRM: ${{ inputs.confirm }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_REF: ${{ inputs.ref }}
+        run: node scripts/ci/check-prod-dispatch.mjs
+      - name: 檢查 prod 部署憑證與變數都已設定,且不是 staging 的
+        run: node scripts/ci/check-deploy-env.mjs --target prod
+
+  # 驗證只在 deploy 模式跑。回滾要快:被回滾的 commit 當初部署時已經通過驗證。
+  verify:
+    needs: guard
+    if: ${{ inputs.mode == 'deploy' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: 安裝 PostgREST(固定版本與雜湊)
+        run: bash scripts/ci/install-postgrest.sh
+      - run: npm run typecheck
+      - name: 驗證設定檔並確認產生檔是最新的
+        run: npm run config:check
+      - name: 檢查遷移(檔名與順序、已發佈的不可修改、基準之後只加不改壞)
+        run: node scripts/ci/check-migrations.mjs
+      - name: 離線檢查匯入包(格式、答案轉型、ID 唯一、pick 界線)
+        run: node scripts/content/import.mjs --check
+      - name: S1 / 政策測試(本機 Postgres + PostgREST + workerd)
+        run: npm test
+      - name: 掃描洩漏的密鑰
+        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  deploy-prod:
+    needs: [guard, verify]
+    # verify 在回滾時被略過(skipped)也要繼續;guard 或 verify 失敗就不部署。
+    if: ${{ !cancelled() && needs.guard.result == 'success' && (needs.verify.result == 'success' || needs.verify.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      DEPLOY_MODE: ${{ inputs.mode }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.PROD_SUPABASE_DB_PASSWORD }}
+      SUPABASE_PROJECT_REF: ${{ vars.PROD_SUPABASE_PROJECT_REF }}
+      PROD_URL: ${{ vars.PROD_URL }}
+      SUPABASE_CLI_VERSION: ${{ vars.SUPABASE_CLI_VERSION }}
+      CI_IMPORT_KEY: ${{ secrets.PROD_CI_IMPORT_KEY }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: 記錄部署開始時間
+        run: echo "DEPLOY_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+      - run: npm ci
+      - uses: supabase/setup-cli@45a513f8c64c0bc8e0e3dfe572b5c95be85f6359 # v3.0.1
+        with:
+          version: ${{ vars.SUPABASE_CLI_VERSION }}
+      - name: Print Supabase CLI version
+        run: supabase --version
+
+      # 執行期密鑰只設定一次、不經 CI;這裡只檢查「存在」,缺少就在任何部署動作之前中止。
+      - name: 檢查 Worker 執行期密鑰是否存在
+        run: npx wrangler secret list --env production --format json | node scripts/ci/check-required-secrets.mjs worker
+      - name: 檢查 Edge Function 執行期密鑰是否存在
+        run: supabase secrets list --project-ref "$SUPABASE_PROJECT_REF" -o json | node scripts/ci/check-required-secrets.mjs functions
+
+      # 以下三步只在 deploy 模式執行:回滾不碰資料庫(資料庫保持向前相容,舊版 Worker 可以跑在新版資料庫上)。
+      - name: 推送資料庫遷移
+        if: env.DEPLOY_MODE == 'deploy'
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          supabase db push --remote --yes
+      - name: 同步設定到資料庫(先輸出 git 與資料庫的差異,再以 git 版本覆蓋)
+        if: env.DEPLOY_MODE == 'deploy'
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/config/sync.mjs
+      - name: 匯入題庫(驗證失敗會中止,資料庫不變;圖片重新編碼後上傳到 Supabase Storage)
+        if: env.DEPLOY_MODE == 'deploy'
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/import.mjs
+      - name: 產生圖片靜態資產(隨前端一起發佈;被新版本取代的舊圖從 Storage 下載並核對雜湊)
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/gen-media.mjs
+      - name: 產生 themes.json(只含公開資訊,隨前端一起部署)
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/gen-themes.mjs
+      - name: 部署 Edge Functions(目前沒有函式時略過)
+        run: |
+          if [ -d supabase/functions ] && [ -n "$(ls -A supabase/functions)" ]; then
+            supabase functions deploy --project-ref "$SUPABASE_PROJECT_REF" --yes
+          else
+            echo "supabase/functions 不存在或為空,略過"
+          fi
+      - name: 建置前端並部署 Worker 與靜態資產
+        env:
+          # prod 的 Turnstile 網站金鑰與 publishable key 都是必要的(guard 已檢查):沒有前者人機驗證無法通過,沒有後者全員退到備援輪詢(容量風險)。
+          VITE_TURNSTILE_SITE_KEY: ${{ vars.PROD_TURNSTILE_SITE_KEY }}
+        run: |
+          npm run build:web -- --outDir ../dist --emptyOutDir
+          sed -i "s#wss://SUPABASE_PROJECT_REF\.supabase\.co#wss://${SUPABASE_PROJECT_REF}.supabase.co#" dist/_headers
+          grep -q "wss://${SUPABASE_PROJECT_REF}.supabase.co" dist/_headers
+          npx wrangler deploy --env production \
+            --var "REST_URL:https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" \
+            --var "CREDENTIAL_URL:https://${SUPABASE_PROJECT_REF}.supabase.co/functions/v1/credential" \
+            --var "SUPABASE_PUBLISHABLE_KEY:${{ vars.PROD_SUPABASE_PUBLISHABLE_KEY }}"
+      - name: 冒煙測試
+        run: node scripts/ci/smoke.mjs "$PROD_URL"
+      - name: 刪除已回收的圖片(Storage;失敗只警告)
+        if: env.DEPLOY_MODE == 'deploy'
+        continue-on-error: true
+        run: |
+          REST_URL="https://${SUPABASE_PROJECT_REF}.supabase.co/rest/v1" node scripts/content/purge-media.mjs --before "$DEPLOY_STARTED_AT"
+      - name: 寫入部署摘要
+        run: |
+          {
+            echo "### prod 部署完成"
+            echo "- 模式:${DEPLOY_MODE}"
+            echo "- commit:$(git rev-parse HEAD)"
+            echo "- 要回滾時,在 deploy-prod 選 rollback,ref 填上一次成功部署的 commit(這個頁面的歷史紀錄裡找)。"
+            if [ "${DEPLOY_MODE}" = "deploy" ]; then
+              echo "- **請在本機執行 \`npm run migrations:baseline\` 並提交 deploy/migrations-baseline.json**:把這次部署的遷移凍結(已發佈的遷移不可修改,之後的遷移只能加不能改壞)。"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # 驗證或部署失敗時開一張 GitHub Issue。guard 失敗(輸入打錯、憑證沒設)沒有部署任何東西,不開 Issue,直接看該次執行的日誌。
+  notify-failure:
+    needs: [guard, verify, deploy-prod]
+    if: ${{ failure() && needs.guard.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: 開部署失敗的 Issue
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ENV_NAME: prod
+        run: node scripts/ci/open-issue.mjs --kind deploy-failed

@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    # 每個 PR 都會跑一次完整驗證(約 15 到 35 分鐘),所以限制同時開啟的數量,並把次要與修補版本的開發工具更新合成一個 PR。
+    # 主要版本(例如 jsdom 30 → 31)不分組,各自一個 PR,因為最可能弄壞東西。
+    open-pull-requests-limit: 3
+    groups:
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
