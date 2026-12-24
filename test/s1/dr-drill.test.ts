@@ -16,7 +16,7 @@ import path from "node:path";
 import { startExtraWorker, startExtraCredential, sql as mainSql, serviceJwt as oldServiceJwt } from "../support/stack";
 import { ROOT } from "../s2/helpers";
 
-const DB = "app_drill", REST_PORT = 54340, WORKER_PORT = 8890, CRED_PORT = 8891;
+const DB = "app_drill", REST_PORT = 14340, WORKER_PORT = 8890, CRED_PORT = 8891;
 const JWT_SECRET = randomBytes(32).toString("hex");            // 新專案的 JWT 密鑰(與舊專案不同)
 const PIN_PEPPER = randomBytes(32).toString("hex");            // 新的 PIN pepper
 const IP_HASH_SECRET = randomBytes(32).toString("hex");        // 新的 IP 雜湊主密鑰

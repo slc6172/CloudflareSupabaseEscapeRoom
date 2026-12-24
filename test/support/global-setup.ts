@@ -10,7 +10,7 @@ import { REAL_PACKS, packsWithoutImages } from "./real-packs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const WORKER_PORT = 8799;
-const REST_PORT = 54330;
+const REST_PORT = 14330;
 const JWT_SECRET = "local-test-jwt-secret-at-least-32-characters-long";
 
 function b64url(buf: Buffer | string): string {

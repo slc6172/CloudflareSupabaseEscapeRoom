@@ -6,8 +6,9 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PGDATA="${PGDATA:-/tmp/escape-room-pgdata-utf8}"
-PGPORT="${PGPORT:-54329}"
-REST_PORT="${REST_PORT:-54330}"
+PGPORT="${PGPORT:-14329}"
+# 埠號刻意避開 Linux 的臨時埠範圍(32768–60999):否則測試途中的對外連線可能剛好占住埠,讓服務啟動失敗。
+REST_PORT="${REST_PORT:-14330}"
 JWT_SECRET="${JWT_SECRET:-local-test-jwt-secret-at-least-32-characters-long}"
 PGBIN="$(ls -d /usr/lib/postgresql/*/bin | tail -1)"
 RUN_AS=""

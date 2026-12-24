@@ -51,7 +51,7 @@ describe("簽發 JWT(AC-NEW-03、AC-SEC-11)", () => {
     expect(body.data.generation).toBe(1);
     expect(body.data.expiresInSeconds).toBe(900);
     expect(body.data.apiKey).toBe("sb_publishable_local_test_key");
-    expect(body.data.url).toBe(`http://127.0.0.1:54330`);
+    expect(body.data.url).toBe(`http://127.0.0.1:14330`);
     expect(new Date(body.data.expiresAt).getTime()).toBeGreaterThan(Date.now() + 880_000);
   });
 
